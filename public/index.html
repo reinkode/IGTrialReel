@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trial Reels Server</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #faf8f6; --card: #fff; --text: #1d1a1f; --muted: #6b6470; --line: #e8e2ea; --accent: #b0246b; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #151217; --card: #1e1a21; --text: #f1ecf3; --muted: #a89fae; --line: #332c38; --accent: #f06aa9; }
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body { background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; padding: 64px 24px; }
+    main { max-width: 760px; margin: 0 auto; }
+    .tag { color: var(--accent); font-weight: 600; }
+    h1 { font-size: clamp(2rem, 6vw, 3.2rem); line-height: 1.1; margin: 8px 0 16px; }
+    .lead { color: var(--muted); font-size: 1.15rem; max-width: 56ch; }
+    h2 { font-size: 1.2rem; margin: 56px 0 16px; }
+    .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+    .card h3 { font-size: 1rem; margin-bottom: 4px; }
+    .card p, footer { color: var(--muted); font-size: .95rem; }
+    footer { border-top: 1px solid var(--line); margin-top: 56px; padding-top: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="tag">Instagram Graph API</p>
+    <h1>Trial Reels Server</h1>
+    <p class="lead">Prueba tus reels con personas que todavía no te siguen antes de mostrarlos a tus seguidores.</p>
+
+    <h2>Cómo funciona</h2>
+    <div class="cards">
+      <div class="card"><h3>1. Envía el video</h3><p>El servidor recibe una URL pública y crea el contenedor en Instagram.</p></div>
+      <div class="card"><h3>2. Procesamiento</h3><p>Revisa el estado hasta que Instagram termina de preparar el video.</p></div>
+      <div class="card"><h3>3. Publicación</h3><p>El reel sale como prueba para quienes no te siguen.</p></div>
+    </div>
+
+    <h2>Graduación</h2>
+    <div class="cards">
+      <div class="card"><h3>Manual</h3><p>Tú decides desde la app de Instagram cuándo compartirlo con tus seguidores.</p></div>
+      <div class="card"><h3>Por rendimiento</h3><p>Instagram lo comparte si el reel obtiene buenos resultados.</p></div>
+    </div>
+
+    <footer>Servidor local en Node.js.</footer>
+  </main>
+</body>
+</html>
