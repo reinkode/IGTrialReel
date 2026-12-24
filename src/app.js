@@ -9,6 +9,7 @@ const { createAccounts } = require('./accounts');
 const { createJobs } = require('./jobs');
 const { createAuthRouter } = require('./auth');
 const { buildReelRequest } = require('./validate');
+const { createVideos } = require('./videos');
 
 const MAX_FILE_BYTES = 300 * 1024 * 1024; // límite de Reels en la referencia de la API
 
@@ -43,8 +44,11 @@ function createApp(config) {
     caption: params.caption,
   });
 
+  const videos = createVideos(config.dataDir, MAX_FILE_BYTES);
+
   const app = express();
   app.disable('x-powered-by');
+  app.use('/videos', videos.files);
   app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
   app.get('/health', (req, res) => res.json({ ok: true }));
   app.use('/auth', createAuthRouter(config, accounts));
@@ -105,6 +109,8 @@ function createApp(config) {
     await jobs.publish(job);
     res.status(job.status === 'published' ? 200 : 502).json(view(job));
   });
+
+  api.use('/videos', videos.api);
 
   app.use('/api', api);
 

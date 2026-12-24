@@ -20,6 +20,19 @@
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
     .card h3 { font-size: 1rem; margin-bottom: 4px; }
     .card p, footer { color: var(--muted); font-size: .95rem; }
+    input, button { font: inherit; color: inherit; }
+    input[type=password], input[type=file] { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+    label { display: block; font-weight: 600; margin: 12px 0 4px; }
+    button { padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; }
+    button.main { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; margin-top: 16px; }
+    button:disabled { opacity: .5; cursor: default; }
+    progress { width: 100%; margin-top: 12px; accent-color: var(--accent); }
+    #status { margin-top: 12px; min-height: 1.6em; }
+    #list { list-style: none; padding: 0; }
+    #list li { border-top: 1px solid var(--line); padding: 12px 0; }
+    #list a { color: var(--accent); word-break: break-all; }
+    #list .meta { color: var(--muted); font-size: .9rem; margin-bottom: 8px; }
+    #list button { margin-right: 8px; }
     footer { border-top: 1px solid var(--line); margin-top: 56px; padding-top: 16px; }
   </style>
 </head>
@@ -28,6 +41,26 @@
     <p class="tag">Instagram Graph API</p>
     <h1>Trial Reels Server</h1>
     <p class="lead">Prueba tus reels con personas que todavía no te siguen antes de mostrarlos a tus seguidores.</p>
+
+    <h2>Mis videos</h2>
+    <div class="card">
+      <form id="keyForm">
+        <label for="key">API key</label>
+        <input id="key" type="password" autocomplete="off" required>
+        <button type="submit" class="main">Entrar</button>
+      </form>
+      <div id="manager" hidden>
+        <form id="uploadForm">
+          <label for="file">Subir video (MP4 o MOV, máximo 300 MB)</label>
+          <input id="file" type="file" accept=".mp4,.mov,video/mp4,video/quicktime" required>
+          <button type="submit" class="main">Subir</button>
+          <button type="button" id="logout">Salir</button>
+          <progress id="progress" max="100" value="0" hidden></progress>
+        </form>
+        <ul id="list"></ul>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
 
     <h2>Cómo funciona</h2>
     <div class="cards">
@@ -44,5 +77,123 @@
 
     <footer>Servidor local en Node.js.</footer>
   </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let key = '';
+    try { key = sessionStorage.getItem('apiKey') || ''; } catch {}
+
+    const say = (text) => { $('status').textContent = text; };
+
+    function el(tag, props = {}) {
+      return Object.assign(document.createElement(tag), props);
+    }
+
+    function logout(message = '') {
+      key = '';
+      try { sessionStorage.removeItem('apiKey'); } catch {}
+      $('manager').hidden = true;
+      $('keyForm').hidden = false;
+      $('list').replaceChildren();
+      say(message);
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, { ...options, headers: { 'x-api-key': key } });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 401) logout('API key incorrecta.');
+      if (!res.ok) throw new Error(body.error || `Error ${res.status}`);
+      return body;
+    }
+
+    async function copy(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        say('Enlace copiado.');
+      } catch {
+        window.prompt('Copia el enlace:', text);
+      }
+    }
+
+    function item(video) {
+      const url = location.origin + video.path;
+      const li = el('li');
+      const link = el('a', { href: url, textContent: url, target: '_blank', rel: 'noopener' });
+      const meta = el('p', {
+        className: 'meta',
+        textContent: `${(video.size / 1048576).toFixed(1)} MB · ${new Date(video.uploadedAt).toLocaleString()}`,
+      });
+      const copyButton = el('button', { type: 'button', textContent: 'Copiar enlace' });
+      copyButton.onclick = () => copy(url);
+      const deleteButton = el('button', { type: 'button', textContent: 'Borrar' });
+      deleteButton.onclick = async () => {
+        if (!confirm(`¿Borrar ${video.name}? No se puede deshacer.`)) return;
+        try {
+          await api(`/api/videos/${video.name}`, { method: 'DELETE' });
+          await load();
+          say('Video borrado.');
+        } catch (err) {
+          if (key) say(err.message);
+        }
+      };
+      li.append(link, meta, copyButton, deleteButton);
+      return li;
+    }
+
+    async function load() {
+      try {
+        const { videos } = await api('/api/videos');
+        try { sessionStorage.setItem('apiKey', key); } catch {}
+        $('keyForm').hidden = true;
+        $('manager').hidden = false;
+        $('list').replaceChildren(...videos.map(item));
+        say(videos.length ? '' : 'Todavía no has subido videos.');
+      } catch (err) {
+        if (key) say(err.message);
+      }
+    }
+
+    $('keyForm').onsubmit = (event) => {
+      event.preventDefault();
+      key = $('key').value.trim();
+      $('key').value = '';
+      load();
+    };
+
+    $('logout').onclick = () => logout();
+
+    // XMLHttpRequest para poder mostrar el progreso de la subida.
+    $('uploadForm').onsubmit = (event) => {
+      event.preventDefault();
+      const data = new FormData();
+      data.append('video', $('file').files[0]);
+      const button = $('uploadForm').querySelector('[type=submit]');
+      const xhr = new XMLHttpRequest();
+      const done = () => { button.disabled = false; $('progress').hidden = true; };
+      button.disabled = true;
+      $('progress').hidden = false;
+      $('progress').value = 0;
+      say('Subiendo…');
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) $('progress').value = (e.loaded / e.total) * 100; };
+      xhr.onerror = () => { done(); say('Se perdió la conexión durante la subida.'); };
+      xhr.onload = async () => {
+        done();
+        if (xhr.status === 201) {
+          $('uploadForm').reset();
+          await load();
+          say('Video subido.');
+          return;
+        }
+        if (xhr.status === 401) return logout('API key incorrecta.');
+        let message = xhr.status === 413 ? 'El video supera el tamaño que admite el proxy o hosting.' : `Error ${xhr.status}`;
+        try { message = JSON.parse(xhr.responseText).error || message; } catch {}
+        say(message);
+      };
+      xhr.open('POST', '/api/videos');
+      xhr.setRequestHeader('x-api-key', key);
+      xhr.send(data);
+    };
+
+    if (key) load();
+  </script>
 </body>
 </html>

@@ -74,6 +74,18 @@ En PowerShell:
 El servidor nunca reintenta `media_publish` por su cuenta. Envía `Idempotency-Key` para que un reintento
 de tu cliente no duplique el reel. Un contenedor sin publicar caduca a las 24 horas.
 
+## Gestor de videos
+
+En la página principal (`/`) puedes subir videos MP4 o MOV con tu `API_KEY`, copiar su enlace público y borrarlos.
+Se guardan en `data/videos/`. Cualquiera que tenga el enlace puede ver el video. No borres uno hasta que
+su trial reel esté en `ready` o `published`.
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/api/videos` | Listar |
+| POST | `/api/videos` | Subir (campo `video`) |
+| DELETE | `/api/videos/:name` | Borrar |
+
 ## Subida de archivos locales (desactivada por defecto)
 
 La documentación de Meta muestra `trial_params` con `video_url`, pero **no en sus ejemplos de subida
