@@ -1,0 +1,144 @@
+// Ciclo de vida de un Trial Reel:
+// creating -> uploading (solo archivo) -> processing -> ready -> publishing -> published
+// Finales alternativos: failed, publish_unknown
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function createJobs({ config, graph, store, accounts }) {
+  const running = new Set();
+
+  function update(job, patch) {
+    Object.assign(job, patch, { updatedAt: new Date().toISOString() });
+    store.save();
+    return job;
+  }
+
+  const fail = (job, err) => update(job, {
+    status: 'failed',
+    error: { message: err.message, ...(err.details || {}) },
+  });
+
+  async function waitUntilFinished(job, acc) {
+    const deadline = Date.now() + config.pollTimeoutMs;
+    let lastError;
+    while (Date.now() < deadline) {
+      try {
+        const { status_code: code, status } = await graph.containerStatus(acc, job.containerId);
+        lastError = undefined;
+        if (code === 'FINISHED' || code === 'PUBLISHED') return code;
+        if (code === 'ERROR' || code === 'EXPIRED') {
+          throw Object.assign(new Error(`Contenedor ${code}: ${status || 'sin detalle'}`), { terminal: true });
+        }
+      } catch (err) {
+        if (err.terminal) throw err;
+        lastError = err; // fallo transitorio: se reintenta hasta el límite
+      }
+      await sleep(config.pollIntervalMs);
+    }
+    throw new Error(`Se agotó el tiempo esperando el video${lastError ? `: ${lastError.message}` : ''}`);
+  }
+
+  async function markPublished(job, mediaId) {
+    update(job, { status: 'published', mediaId, error: undefined });
+    try {
+      const media = await graph.media(accounts.get(job.igUserId), mediaId);
+      update(job, { permalink: media.permalink });
+    } catch { /* el permalink es opcional */ }
+  }
+
+  // media_publish nunca se reintenta solo: podría duplicar el reel.
+  async function publish(job) {
+    const acc = accounts.get(job.igUserId);
+    update(job, { status: 'publishing', error: undefined });
+    try {
+      const { id } = await graph.publish(acc, job.containerId);
+      await markPublished(job, id);
+    } catch (err) {
+      let code;
+      try {
+        ({ status_code: code } = await graph.containerStatus(acc, job.containerId));
+      } catch { /* se trata abajo */ }
+      if (code === 'PUBLISHED') {
+        update(job, { status: 'published', error: undefined });
+      } else if (err.ambiguous) {
+        update(job, {
+          status: 'publish_unknown',
+          error: { message: `${err.message}. Revisa la cuenta antes de crear otro.` },
+        });
+      } else if (code === 'FINISHED') {
+        // Meta rechazó la publicación (p. ej. límite diario): se puede reintentar.
+        update(job, { status: 'ready', error: { message: err.message, ...(err.details || {}) } });
+      } else {
+        fail(job, err);
+      }
+    }
+  }
+
+  async function run(job) {
+    if (running.has(job.id)) return;
+    running.add(job.id);
+    try {
+      const acc = accounts.get(job.igUserId);
+      if (!job.containerId) {
+        const { id } = await graph.createContainer(acc, job.params);
+        update(job, { containerId: id, status: job.filePath ? 'uploading' : 'processing' });
+      }
+      if (job.status === 'uploading') {
+        await graph.uploadFile(acc, job.containerId, job.filePath);
+        update(job, { status: 'processing' });
+      }
+      const code = await waitUntilFinished(job, acc);
+      if (code === 'PUBLISHED') update(job, { status: 'published' });
+      else if (job.autoPublish) await publish(job);
+      else update(job, { status: 'ready' });
+    } catch (err) {
+      fail(job, err);
+    } finally {
+      if (job.filePath) fs.rm(job.filePath, { force: true }, () => {});
+      running.delete(job.id);
+    }
+  }
+
+  return {
+    create({ igUserId, params, autoPublish, filePath, idempotencyKey }) {
+      const now = new Date().toISOString();
+      const job = {
+        id: crypto.randomUUID(),
+        igUserId,
+        status: 'creating',
+        params,
+        autoPublish,
+        filePath,
+        idempotencyKey,
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.data.push(job);
+      store.save();
+      run(job);
+      return job;
+    },
+    find: (id) => store.data.find((j) => j.id === id),
+    findByKey: (key) => store.data.find((j) => j.idempotencyKey === key),
+    list: () => [...store.data].reverse(),
+    publish,
+    // Al reiniciar: retoma lo que es seguro retomar.
+    resume() {
+      for (const job of store.data) {
+        if (job.status === 'processing') run(job);
+        else if (job.status === 'creating' || job.status === 'uploading') {
+          fail(job, new Error('El servidor se reinició antes de completar la creación'));
+        } else if (job.status === 'publishing') {
+          update(job, {
+            status: 'publish_unknown',
+            error: { message: 'El servidor se reinició al publicar. Revisa la cuenta.' },
+          });
+        }
+      }
+    },
+  };
+}
+
+module.exports = { createJobs };
