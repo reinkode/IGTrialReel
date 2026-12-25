@@ -1,24 +1,58 @@
 {
   "manifest_version": 3,
-  "name": "Comparador de Trial Reels",
-  "version": "1.11.0",
-  "description": "Muestra tus posibles trial reels en una pestaña de tu perfil de Instagram.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://api.ytve.site/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Comparar reels", "default_popup": "popup.html" },
+  "name": "Trial Reels Manager",
+  "version": "2.2.0",
+  "description": "Publica reels de prueba desde Instagram web y míralos en una pestaña de tu perfil.",
+  "permissions": [
+    "storage",
+    "identity"
+  ],
+  "host_permissions": [
+    "https://api.ytve.site/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Trial Reels Manager",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.instagram.com/*"],
-      "js": ["i18n.js", "compare.js", "content.js", "create.js"],
-      "css": ["content.css"],
+      "matches": [
+        "https://www.instagram.com/*"
+      ],
+      "js": [
+        "i18n.js",
+        "compare.js",
+        "content.js",
+        "create.js"
+      ],
+      "css": [
+        "content.css"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.instagram.com/*"],
-      "js": ["bridge.js"],
+      "matches": [
+        "https://www.instagram.com/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "world": "MAIN",
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqTcHYUFWG9HPCS7VHhfmK9hI4RfOBUEZeYFys+ZH4OCmz6zO6YQ12c9HYX57MVX+n1sI/FkT1+1tF5cRHB7G9tyLDAL/uSp6LDonlQfYPKstvfsxi0oENnqbFAQ1qXRzfndLAQbwphGkYNJMND7ma4nDBW89MfcEf2giH3arKTzoMfcaqD1dlDcMbipLan/2CBZcfoV2tZ7gbIN++1EwoxK09wmhC0G6J0Da6t4UaJq2D40vwK43pdWmUiZd46BOIKb9D607EDfEUb+jdH5QnEtQ/uAF+F/elVU7I3hXVSr7tRAyb8ZCIPb8yoFTgKkZSM/UwOmUx1irUBGJhm7JqwIDAQAB"
 }

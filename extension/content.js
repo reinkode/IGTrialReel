@@ -105,7 +105,7 @@
 
   function remember(username, total) {
     trials = { ...trials, [username]: total };
-    chrome.storage.local.set({ trials }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'remember', trials }).catch(() => {});
   }
 
   function showState() {
@@ -256,7 +256,7 @@
     }
     link.append(
       el('div', { className: 'trc-views' }, icon(EYE, 16), el('b', { textContent: count(reel.view_count) })),
-      el('div', { className: 'trc-hover' }, ...stats(count(reel.like_count), count(reel.comments_count))),
+      el('div', { className: 'trc-hover' }, ...stats(count(reel.like_count ?? 0), count(reel.comments_count ?? 0))),
     );
     return link;
   }
@@ -313,7 +313,7 @@
       return;
     }
     if (data.likes !== undefined) {
-      link.querySelector('.trc-hover').replaceChildren(...stats(data.likes, data.comments));
+      link.querySelector('.trc-hover').replaceChildren(...stats(data.likes, data.comments ?? 0));
     }
   }
 
@@ -499,7 +499,7 @@
   new MutationObserver(() => { timer ??= setTimeout(update, 300); })
     .observe(document.documentElement, { childList: true, subtree: true });
 
-  chrome.storage.local.get(['username', 'trials']).then((stored) => {
+  chrome.runtime.sendMessage({ type: 'remembered' }).then((stored) => {
     ownUsername = stored.username || null;
     trials = stored.trials || {};
     update();

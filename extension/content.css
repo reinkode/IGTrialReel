@@ -40,6 +40,8 @@
 #trc-sheet .trc-ok { padding: 12px; border: 0; border-radius: 10px; background: #4a5df9; color: #fff; font-weight: 600; cursor: pointer; }
 #trc-sheet a { align-self: center; color: #4a5df9; font-weight: 600; text-decoration: none; }
 #trc-shade { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0, 0, 0, .45); cursor: progress; }
-#trc-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483001; display: flex; gap: 14px; align-items: center; max-width: min(520px, 90vw); padding: 12px 16px; border-radius: 10px; background: #262626; color: #fff; font: 14px/18px system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,.35); }
-#trc-toast a { color: #8fb4ff; font-weight: 600; }
-#trc-toast button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; }
+
+/* "Share" mientras otro reel de prueba se procesa */
+[data-trc-blocked] { opacity: .35 !important; cursor: not-allowed !important; }
+#trc-row #trc-queued { color: #b45309; font-weight: 600; }
+#trc-queued[hidden] { display: none; }

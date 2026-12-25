@@ -142,7 +142,13 @@ function createJobs({ config, graph, store, accounts, discard }) {
       return job;
     },
     find: (id) => store.data.find((j) => j.id === id),
-    findByKey: (key) => store.data.find((j) => j.idempotencyKey === key),
+    // La clave de repetición es de cada cuenta: no se puede leer el envío de otra.
+    findByKey: (key, igUserId) => store.data.find((j) => j.idempotencyKey === key && j.igUserId === igUserId),
+    uses: (name) => store.data.some((j) => ACTIVE.includes(j.status)
+      && [j.params.video_url, j.params.cover_url].some((url) => url?.endsWith(`/${name}`))),
+    removeAll(igUserId) {
+      store.save(store.data.filter((j) => j.igUserId !== igUserId));
+    },
     list: () => [...store.data].reverse(),
     publish,
     // Al reiniciar: retoma lo que es seguro retomar.

@@ -5,6 +5,7 @@
   let on = false;
   let busy = false;
   let auto = false; // "Share to everyone automatically"
+  let queued = false; // hay un reel de prueba todavía procesándose
 
   const ICONS = {
     hidden: 'M3 3l18 18M2.5 13.5C4.5 9 8 7 12 7c1.2 0 2.300.2 3.300.5M18.500 9.200c1.300 1.100 2.300 2.500 3 4.300M9.500 13a3 3 0 0 0 3.500 3.500',
@@ -41,6 +42,30 @@
     if (on) document.documentElement.dataset.trcTrial = 'on';
     else delete document.documentElement.dataset.trcTrial;
   }
+
+  // Con el interruptor activado y otro envío en curso, "Share" queda deshabilitado.
+  function paint() {
+    const blocked = on && queued;
+    for (const share of document.querySelectorAll('[data-trc-share]')) {
+      share.toggleAttribute('data-trc-blocked', blocked);
+      if (blocked) share.setAttribute('aria-disabled', 'true');
+      else share.removeAttribute('aria-disabled');
+    }
+    const note = document.getElementById('trc-queued');
+    if (note) note.hidden = !blocked;
+  }
+
+  async function checkQueue() {
+    try {
+      // Sin respuesta del servidor no se bloquea: el fallo se verá al enviar.
+      queued = Boolean((await chrome.runtime.sendMessage({ type: 'pending' }))?.pending);
+    } catch {
+      queued = false;
+    }
+    paint();
+    return queued;
+  }
+  setInterval(() => { if (document.getElementById('trc-row')) checkQueue(); }, 4000);
 
   function switcher(label, checked, change) {
     const node = make('button', { type: 'button', className: 'trc-switch' });
@@ -100,7 +125,7 @@
       }
       return;
     }
-    if (document.getElementById('trc-row')) return;
+    if (document.getElementById('trc-row')) return paint();
     // La fila de "Schedule content" es el mayor contenedor que solo contiene su texto.
     let row = schedule.parentElement;
     while (row.parentElement && !row.textContent.trim()) row = row.parentElement;
@@ -110,27 +135,17 @@
     settings.addEventListener('click', openSettings);
     const box = make('div', { id: 'trc-row' },
       make('div', { className: 'trc-line' }, make('span', { textContent: trcT('trial') }),
-        switcher(trcT('trial'), on, (value) => { on = value; flag(); })),
+        switcher(trcT('trial'), on, (value) => { on = value; flag(); paint(); checkQueue(); })),
+      make('p', { id: 'trc-queued', textContent: trcT('queued'), hidden: true }),
       make('p', { className: 'trc-muted' }, trcT('about'), settings, '.'));
     row.after(box);
+    checkQueue();
   }
 
-  function toast(text, { link, done } = {}) {
-    let node = document.getElementById('trc-toast');
-    if (!node) {
-      node = make('div', { id: 'trc-toast' });
-      node.setAttribute('role', 'status');
-      document.body.append(node);
-    }
-    node.replaceChildren(make('span', { textContent: text }));
-    if (link) node.append(make('a', { href: link, target: '_blank', textContent: trcT('view') }));
-    if (done) {
-      const button = make('button', { type: 'button', textContent: '✕' });
-      button.setAttribute('aria-label', trcT('close'));
-      button.addEventListener('click', () => node.remove());
-      node.append(button);
-    }
-  }
+  // El avance se ve en la ventana de la extensión, no sobre la página.
+  const report = (step, status, text, extra = {}) => chrome.runtime
+    .sendMessage({ type: 'progress', state: { step, status, text, lang: trcLang(), ...extra } })
+    .catch(() => {});
 
   function snapshot() {
     return new Promise((resolve, reject) => {
@@ -240,26 +255,54 @@
     return { body, lost };
   }
 
-  // Descarta el borrador de Instagram, que ya no se va a publicar desde allí.
+  // Descarta el borrador de Instagram, que ya no se va a publicar desde allí. La ventana y su
+  // confirmación se hacen invisibles: a la vista, se cierra como si se hubiera enviado normalmente.
   async function discard(dialog) {
-    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
-    await sleep(700);
-    const confirmation = [...document.querySelectorAll('[role="dialog"]')].pop();
-    if (confirmation && !confirmation.querySelector('input[data-trc-schedule]')) confirmation.querySelector('button')?.click();
+    const layers = new Set();
+    const hide = () => {
+      for (let node of document.querySelectorAll('[role="dialog"]')) {
+        // La capa entera (fondo oscuro incluido), sin llegar a tocar el contenido de la página.
+        while (node.parentElement && node.parentElement !== document.body && !node.parentElement.querySelector('main')) {
+          node = node.parentElement;
+        }
+        node.style.setProperty('opacity', '0', 'important');
+        layers.add(node);
+      }
+    };
+    const observer = new MutationObserver(hide); // actúa antes de que se pinte la confirmación
+    observer.observe(document.body, { childList: true, subtree: true });
+    hide();
+    try {
+      const before = new Set(document.querySelectorAll('[role="dialog"]'));
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+      for (let i = 0; i < 30; i += 1) {
+        await sleep(50);
+        const confirmation = [...document.querySelectorAll('[role="dialog"]')]
+          .find((node) => !before.has(node) && node.querySelector('button'));
+        if (!confirmation) continue;
+        confirmation.querySelector('button').click();
+        break;
+      }
+      await sleep(600);
+    } finally {
+      observer.disconnect();
+      // Si algo sigue abierto, se vuelve a mostrar.
+      layers.forEach((node) => node.style.removeProperty('opacity'));
+    }
   }
 
   async function follow(job, files) {
     for (let i = 0; i < 180; i += 1) {
       if (job.status === 'published') {
-        toast(trcT(job.warning ? 'commentsFailed' : 'published'), { link: job.permalink, done: true });
+        report(2, 'done', trcT(job.warning ? 'commentsFailed' : 'published'), { link: job.permalink });
         document.dispatchEvent(new CustomEvent('trc-published'));
         break;
       }
       if (job.status === 'failed' || job.status === 'publish_unknown' || job.status === 'ready') {
-        toast(trcT('failed', job.error?.message || job.status), { done: true });
+        report(1, 'error', trcT('failed', job.error?.message || job.status));
         break;
       }
-      toast(trcT('processing'));
+      report(1, 'active', trcT('processing'));
       await sleep(5000);
       try {
         job = await call({ type: 'job', id: job.id });
@@ -268,15 +311,21 @@
     if (job.status === 'published' || job.status === 'failed') {
       for (const name of files) await call({ type: 'remove', name }).catch(() => {});
     } else if (job.status !== 'ready' && job.status !== 'publish_unknown') {
-      toast(trcT('stillWorking'), { done: true });
+      report(1, 'waiting', trcT('stillWorking'));
     }
   }
 
   async function publish(dialog) {
     busy = true;
+    // Se comprueba otra vez al pulsar, sin tocar el avance del envío que ya está en marcha.
+    if (await checkQueue()) {
+      busy = false;
+      return;
+    }
     const files = [];
     let shade;
     let sent = false;
+    let step = 0;
     try {
       // Nombre de la opción tal como la muestra Instagram.
       const schedule = dialog.querySelector('input[data-trc-schedule]');
@@ -285,6 +334,10 @@
       const scheduleName = row?.textContent.trim();
       if (schedule?.checked) throw new Error(trcT('noSchedule', scheduleName));
       const shareAutomatically = auto;
+      // Si la ventana no es de la cuenta con la que entraste, se avisa antes de publicar.
+      const { sessionUser } = await call({ type: 'remembered' });
+      if (sessionUser && !dialog.innerText.toLowerCase().includes(sessionUser.toLowerCase())
+        && !window.confirm(trcT('otherAccount', sessionUser))) return;
       const post = await snapshot();
       if (post.scheduled) throw new Error(trcT('noSchedule', scheduleName));
       if (!/\.(mp4|mov)$/i.test(post.video.name)) throw new Error(trcT('format'));
@@ -295,7 +348,9 @@
 
       shade = make('div', { id: 'trc-shade' });
       document.body.append(shade);
-      const video = await upload(post.video, 'video', post.video.name, (p) => toast(trcT('uploading', p)));
+      await report(0, 'active', trcT('uploading', 0), { percent: 0 });
+      const video = await upload(post.video, 'video', post.video.name,
+        (p) => report(0, 'active', trcT('uploading', p), { percent: p }));
       files.push(video.name);
       body.videoUrl = video.url;
       if (features.includes('cover') && post.cover) {
@@ -303,7 +358,8 @@
         files.push(cover.name);
         body.coverUrl = cover.url;
       }
-      toast(trcT('creating'));
+      step = 1;
+      report(1, 'active', trcT('creating'));
       const key = crypto.randomUUID();
       let job;
       sent = true;
@@ -317,7 +373,7 @@
       busy = false;
       await follow(job, files);
     } catch (err) {
-      toast(trcT(sent ? 'checkAccount' : 'nothingPublished', err.message), { done: true });
+      report(step, 'error', trcT(sent ? 'checkAccount' : 'nothingPublished', err.message));
       if (!sent) for (const name of files) await call({ type: 'remove', name }).catch(() => {});
     } finally {
       shade?.remove();

@@ -1,82 +1,66 @@
-const SERVER = 'https://api.ytve.site';
 const $ = (id) => document.getElementById(id);
 const say = (text) => { $('status').textContent = text; };
 
-const GROUPS = [['missing', 'popupMissing'], ['unchecked', 'popupUnchecked'], ['visible', 'popupVisible']];
-
 // Idioma de la pestaña de Instagram; si no hay ninguna abierta, el del navegador.
-async function translate() {
+async function translate(known) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  trcForced = await chrome.tabs.sendMessage(tab.id, { type: 'lang' }).catch(() => null) || navigator.language;
+  trcForced = known || await chrome.tabs.sendMessage(tab.id, { type: 'lang' }).catch(() => null) || navigator.language;
   document.documentElement.lang = trcLang();
   for (const node of document.querySelectorAll('[data-text]')) node.textContent = trcT(node.dataset.text);
 }
-translate();
 
-function el(tag, textContent) {
-  return Object.assign(document.createElement(tag), { textContent });
+// Avance del último envío de un reel de prueba.
+let language = null;
+async function showProgress() {
+  const { progress } = await chrome.storage.session.get('progress');
+  const recent = progress && Date.now() - progress.updated < 3600000;
+  $('progress').hidden = !recent;
+  if (!recent) return translate(language);
+  language = progress.lang;
+  await translate(language);
+  // Sin noticias (pestaña de Instagram cerrada): se deja de animar.
+  const stale = progress.status === 'active' && Date.now() - progress.updated > 120000;
+  const status = stale ? 'waiting' : progress.status;
+  [...$('steps').children].forEach((step, i) => {
+    const state = i < progress.step || status === 'done' ? 'done' : i === progress.step ? status : '';
+    // Solo se cambia si hace falta, para no reiniciar las animaciones.
+    for (const name of ['active', 'done', 'error', 'waiting']) step.classList.toggle(name, name === state);
+  });
+  $('message').textContent = stale ? trcT('stillWorking') : progress.text;
+  const link = progress.link?.startsWith('https://') ? progress.link : null;
+  $('view').hidden = !link;
+  if (link) $('view').href = link;
+  $('dismiss').hidden = status === 'active';
 }
 
-function item(reel) {
-  const li = el('li', '');
-  const link = el('a', new Date(reel.timestamp).toLocaleString(trcLang()));
-  if (reel.permalink?.startsWith('https://www.instagram.com/')) link.href = reel.permalink;
-  link.target = '_blank';
-  li.append(link, el('div', (reel.caption || trcT('noCaption')).split('\n')[0].slice(0, 70)));
-  return li;
-}
-
-async function readProfile() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let page;
-  try {
-    page = await chrome.tabs.sendMessage(tab.id, { type: 'seen' });
-  } catch {
-    throw new Error(trcT('popupOpenProfile'));
-  }
-  if (!page?.username) throw new Error(trcT('popupOpenReels'));
-  if (!page.codes.length) throw new Error(trcT('popupNoneYet'));
-  return page;
-}
-
-async function readServer() {
-  const { apiKey } = await chrome.storage.local.get('apiKey');
-  if (!apiKey) {
-    $('settings').open = true;
-    throw new Error(trcT('noKey'));
-  }
-  const res = await fetch(`${SERVER}/api/media`, { headers: { 'x-api-key': apiKey } });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(trcError({ code: res.status === 401 ? 'badKey' : 'serverError', status: res.status, detail: body.error }));
-  return body.media;
-}
-
-$('save').onclick = async () => {
-  await chrome.storage.local.set({ apiKey: $('key').value.trim() });
-  $('key').value = '';
-  $('settings').open = false;
-  say(trcT('popupSaved'));
+$('dismiss').onclick = async () => {
+  await chrome.storage.session.remove('progress');
 };
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes.progress) showProgress().then(showAccount);
+});
+showProgress().then(showAccount);
 
-$('compare').onclick = async () => {
-  $('results').replaceChildren();
-  say(trcT('popupComparing'));
-  try {
-    const page = await readProfile();
-    const result = compareReels(await readServer(), page.codes, page.top);
-    const total = result.visible.length + result.missing.length + result.unchecked.length;
-    if (total && !result.visible.length) {
-      say(trcT('popupNotYours', page.username));
-      return;
-    }
-    say(trcT('popupSummary', page.username, total));
-    for (const [name, title] of GROUPS) {
-      if (!result[name].length) continue;
-      const list = el('ul', '');
-      list.append(...result[name].map(item));
-      $('results').append(el('h2', `${trcT(title)}: ${result[name].length}`), list);
-    }
-  } catch (err) {
-    say(err.message);
-  }
-};
+async function showAccount() {
+  const info = await chrome.runtime.sendMessage({ type: 'account' });
+  const logged = Boolean(info.username);
+  $('account').hidden = false;
+  $('who').hidden = !logged;
+  if (logged) $('who').textContent = trcT('connectedAs', info.username);
+  $('logout').hidden = !logged;
+  $('login').hidden = logged;
+  $('login').disabled = !info.available;
+  $('login').textContent = trcT(info.provider === 'facebook' ? 'loginFacebook' : 'login');
+  // Sin sesión y sin poder entrar: se dice por qué.
+  if (!logged && !info.available) say(trcT(info.online ? 'loginOff' : 'network'));
+}
+
+async function act(type) {
+  say('');
+  const response = await chrome.runtime.sendMessage({ type });
+  if (!response || response.error) say(trcError(response));
+  await showAccount();
+}
+
+$('login').onclick = () => act('login');
+$('logout').onclick = () => act('logout');

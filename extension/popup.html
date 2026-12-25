@@ -6,27 +6,64 @@
     :root { color-scheme: light dark; }
     body { width: 340px; margin: 0; padding: 14px; font: 13px/1.5 system-ui, sans-serif; }
     h1 { font-size: 15px; margin: 0 0 8px; }
-    h2 { font-size: 13px; margin: 14px 0 4px; }
-    input { width: 100%; box-sizing: border-box; padding: 6px; margin: 4px 0; }
+    header { display: flex; align-items: center; gap: 10px; }
+    header img { width: 32px; height: 32px; }
+    header h1 { margin: 0; }
     button { padding: 6px 12px; cursor: pointer; }
-    ul { list-style: none; padding: 0; margin: 0; }
-    li { padding: 6px 0; border-top: 1px solid #8884; }
     a { color: #c13584; }
+    [hidden] { display: none !important; }
+    #steps { display: flex; list-style: none; margin: 18px 0 14px; padding: 0; }
+    #steps li { flex: 1; position: relative; border: 0; padding: 0; text-align: center; font-weight: 600; opacity: .4; }
+    #steps li::before { content: ""; position: absolute; top: 27px; right: calc(50% + 32px); width: calc(100% - 64px); height: 3px; border-radius: 2px; background: #8886; }
+    #steps li:first-child::before { display: none; }
+    #steps .icon { position: relative; display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 50%; border: 2px solid #8886; }
+    #steps svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #steps li.active, #steps li.done, #steps li.error, #steps li.waiting { opacity: 1; }
+    #steps li.active .icon { color: #fff; border-color: transparent; background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); animation: glow 1.400s ease-in-out infinite; }
+    #steps li.active .icon::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px solid transparent; border-top-color: #e1306c; border-right-color: #e1306c; animation: spin 1s linear infinite; }
+    #steps li.active.upload svg { animation: rise 1s ease-in-out infinite; }
+    #steps li.active.process svg { animation: spin 2.400s linear infinite; }
+    #steps li.done .icon { color: #fff; border-color: transparent; background: #16a34a; box-shadow: 0 0 16px 3px #22c55eaa; animation: pop .5s ease-out; }
+    #steps li.done::before, #steps li.active::before, #steps li.waiting::before, #steps li.error::before { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    #steps li.error .icon { color: #fff; border-color: transparent; background: #dc2626; box-shadow: 0 0 16px 3px #ef4444aa; animation: shake .45s ease-in-out 2; }
+    #steps li.waiting .icon { color: #fff; border-color: transparent; background: #b7791f; box-shadow: 0 0 14px 2px #f59e0b99; }
+    #message { text-align: center; margin: 0 0 10px; }
+    #progress:not([hidden]) + #main { border-top: 1px solid #8884; margin-top: 12px; padding-top: 12px; }
+    #who { font-weight: 600; }
+    #logout { width: 100%; padding: 8px; border-radius: 8px; }
+    #status:empty { display: none; }
+    #login { width: 100%; padding: 9px; border: 0; border-radius: 8px; color: #fff; font-weight: 600; background: linear-gradient(45deg, #fa7e1e, #d62976, #962fbf); }
+    #login:disabled { opacity: .5; cursor: default; }
+    #view, #dismiss { display: block; margin: 8px auto 0; text-align: center; font-weight: 600; }
+    @keyframes glow { 0%, 100% { box-shadow: 0 0 8px 1px #e1306c88; } 50% { box-shadow: 0 0 22px 7px #e1306ccc; } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes rise { 0%, 100% { transform: translateY(3px); } 50% { transform: translateY(-4px); } }
+    @keyframes pop { 0% { transform: scale(.6); } 70% { transform: scale(1.150); } 100% { transform: scale(1); } }
+    @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
   </style>
 </head>
 <body>
-  <h1 data-text="popupTitle"></h1>
-  <details id="settings">
-    <summary data-text="popupKey"></summary>
-    <input id="key" type="password" autocomplete="off" placeholder="API_KEY">
-    <button id="save" type="button" data-text="popupSave"></button>
-  </details>
-  <p data-text="popupHelp"></p>
-  <button id="compare" type="button" data-text="popupCompare"></button>
-  <p id="status" role="status"></p>
-  <div id="results"></div>
+  <section id="progress" hidden>
+    <ol id="steps">
+      <li class="upload"><div class="icon"><svg viewBox="0 0 24 24"><path d="M12 16V5M7 9.500 12 4.500l5 5M5 19.500h14"/></svg></div><span data-text="stepUpload"></span></li>
+      <li class="process"><div class="icon"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.300M4 12a8 8 0 0 1 14-5.300M18 3v4h-4M6 21v-4h4"/></svg></div><span data-text="stepProcess"></span></li>
+      <li class="publish"><div class="icon"><svg viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg></div><span data-text="stepDone"></span></li>
+    </ol>
+    <p id="message" role="status"></p>
+    <a id="view" target="_blank" rel="noopener" data-text="view"></a>
+    <button id="dismiss" type="button" data-text="dismiss"></button>
+  </section>
+  <div id="main">
+    <header><img src="icons/48.png" alt=""><h1 data-text="popupTitle"></h1></header>
+    <p data-text="popupIntro"></p>
+    <div id="account" hidden>
+      <p id="who" hidden></p>
+      <button id="login" type="button" data-text="login" hidden></button>
+      <button id="logout" type="button" data-text="logout" hidden></button>
+    </div>
+    <p id="status" role="status"></p>
+  </div>
   <script src="i18n.js"></script>
-  <script src="compare.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

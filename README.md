@@ -4,6 +4,8 @@ Servidor Node.js (API JSON) para crear **Trial Reels** con la Instagram Graph AP
 [insta_reels_publishing_api_sample](https://github.com/fbsamples/reels_publishing_apis/tree/main/insta_reels_publishing_api_sample)
 de Meta y le añade `trial_params`.
 
+> Para que cada persona entre con su cuenta, ver **[CONFIGURAR.md](CONFIGURAR.md)**.
+
 ## Requisitos
 
 - Node.js 20 o superior.
