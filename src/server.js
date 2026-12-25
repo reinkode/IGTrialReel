@@ -15,5 +15,6 @@ const server = tls
 
 server.listen(config.port, config.host, () => {
   console.log(`Trial Reels server en ${tls ? 'https' : 'http'}://${config.host}:${config.port}`);
+  console.log(`Datos en ${config.dataDir}`);
   jobs.resume();
 });

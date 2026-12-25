@@ -16,8 +16,9 @@ const MAX_FILE_BYTES = 300 * 1024 * 1024; // límite de Reels en la referencia d
 function createApp(config) {
   const graph = createGraphClient(config);
   const accounts = createAccounts(config, createStore(path.join(config.dataDir, 'accounts.json'), {}));
+  const videos = createVideos(config.dataDir, MAX_FILE_BYTES);
   const jobs = createJobs({
-    config, graph, accounts, store: createStore(path.join(config.dataDir, 'jobs.json'), []),
+    config, graph, accounts, discard: videos.discard, store: createStore(path.join(config.dataDir, 'jobs.json'), []),
   });
 
   const uploadDir = path.join(config.dataDir, 'uploads');
@@ -42,9 +43,8 @@ function createApp(config) {
     ...job,
     graduationStrategy: params.trial_params.graduation_strategy,
     caption: params.caption,
+    videoUrl: params.video_url,
   });
-
-  const videos = createVideos(config.dataDir, MAX_FILE_BYTES);
 
   const app = express();
   app.disable('x-powered-by');
@@ -56,7 +56,22 @@ function createApp(config) {
   const api = express.Router();
   api.use(requireApiKey, express.json({ limit: '100kb' }));
 
+  // La extensión lo consulta para saber qué opciones puede enviar.
+  api.get('/features', (req, res) => res.json({
+    features: ['cover', 'collaborators', 'userTags', 'isAiGenerated', 'disableComments'],
+  }));
+
   api.get('/accounts', (req, res) => res.json({ accounts: accounts.list() }));
+
+  // Solo lectura: las 25 publicaciones más recientes de la cuenta.
+  api.get('/media', async (req, res) => {
+    const igUserId = accounts.resolveId(req.query.igUserId);
+    if (!igUserId) return res.status(400).json({ error: 'Indica un igUserId conectado' });
+    const acc = accounts.get(igUserId);
+    const { data = [] } = await graph.listMedia(acc);
+    const username = await graph.username(acc).catch(() => undefined);
+    res.json({ media: data, username });
+  });
 
   api.get('/publishing-limit', async (req, res) => {
     const igUserId = accounts.resolveId(req.query.igUserId);
@@ -67,6 +82,7 @@ function createApp(config) {
   api.post('/trial-reels', upload, (req, res) => {
     const reject = (status, body) => {
       if (req.file) fs.rmSync(req.file.path, { force: true });
+      if (status >= 400) [req.body.videoUrl, req.body.coverUrl].forEach(videos.discard);
       return res.status(status).json(body);
     };
     // La subida resumable solo existe con Facebook Login.
@@ -75,7 +91,7 @@ function createApp(config) {
         error: 'Subida de archivos no disponible (requiere ALLOW_FILE_UPLOAD=true y LOGIN_TYPE=facebook). Usa videoUrl.',
       });
     }
-    const { errors, params, autoPublish } = buildReelRequest(req.body, Boolean(req.file));
+    const { errors, params, autoPublish, disableComments } = buildReelRequest(req.body, Boolean(req.file));
     if (errors.length) return reject(400, { error: 'Petición inválida', details: errors });
 
     const igUserId = accounts.resolveId(req.body.igUserId);
@@ -87,7 +103,7 @@ function createApp(config) {
     if (existing) return reject(200, view(existing));
 
     const job = jobs.create({
-      igUserId, params, autoPublish, idempotencyKey: key, filePath: req.file?.path,
+      igUserId, params, autoPublish, disableComments, idempotencyKey: key, filePath: req.file?.path,
     });
     res.status(202).location(`/api/trial-reels/${job.id}`).json(view(job));
   });
@@ -111,6 +127,7 @@ function createApp(config) {
   });
 
   api.use('/videos', videos.api);
+  api.use('/covers', videos.covers);
 
   app.use('/api', api);
 

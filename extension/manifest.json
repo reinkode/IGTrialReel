@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Comparador de Trial Reels",
+  "version": "1.11.0",
+  "description": "Muestra tus posibles trial reels en una pestaña de tu perfil de Instagram.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.ytve.site/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Comparar reels", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["i18n.js", "compare.js", "content.js", "create.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["bridge.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ]
+}

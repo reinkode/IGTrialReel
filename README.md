@@ -22,7 +22,7 @@ En `.env` define `API_KEY` y elige una de estas opciones:
 
 - **Token fijo:** `LOGIN_TYPE`, `IG_USER_ID` e `IG_ACCESS_TOKEN`.
 - **OAuth (solo Facebook Login):** `APP_ID` y `APP_SECRET`, registra `REDIRECT_URI` en tu app de Meta y abre
-  `http://localhost:8000/auth/login`. Los tokens quedan en `data/accounts.json` (sin cifrar; no lo compartas).
+  `http://localhost:8000/auth/login`. Los tokens quedan en `accounts.json` (en la carpeta de datos) (sin cifrar; no lo compartas).
 
 ## Endpoints
 
@@ -35,6 +35,7 @@ Todos los `/api/*` requieren el header `x-api-key`.
 | GET | `/api/trial-reels` | Listar jobs |
 | POST | `/api/trial-reels/:id/publish` | Publicar un job en `ready` |
 | GET | `/api/accounts` | Cuentas conectadas |
+| GET | `/api/media` | Últimas 25 publicaciones de la cuenta |
 | GET | `/api/publishing-limit` | Uso del límite de publicación (`?igUserId=`) |
 | GET | `/health` | Comprobación de vida (sin clave) |
 
@@ -77,8 +78,10 @@ de tu cliente no duplique el reel. Un contenedor sin publicar caduca a las 24 ho
 ## Gestor de videos
 
 En la página principal (`/`) puedes subir videos MP4 o MOV con tu `API_KEY`, copiar su enlace público y borrarlos.
-Se guardan en `data/videos/`. Cualquiera que tenga el enlace puede ver el video. No borres uno hasta que
-su trial reel esté en `ready` o `published`.
+Se guardan en `.trial-reels-data/videos/`, dentro de la carpeta del usuario (cámbialo con `DATA_DIR`). Cualquiera que tenga el enlace puede ver el video.
+
+La página no envía nada a Instagram: los trial reels se crean desde la extensión. El video y la portada de cada
+envío son temporales: el servidor los borra en cuanto Instagram los ha recibido (o si el envío falla).
 
 | Método | Ruta | Uso |
 |---|---|---|
@@ -101,7 +104,7 @@ de 3 segundos a 15 minutos, máximo 300 MB.
 
 ## Límites de este servidor
 
-- Un solo proceso; los jobs se guardan en `data/jobs.json`.
+- Un solo proceso; los jobs se guardan en `jobs.json` (en la carpeta de datos).
 - Escucha en `127.0.0.1`. Para exponerlo, ponlo detrás de HTTPS.
 - No programa publicaciones.
 
@@ -115,3 +118,9 @@ Usan una Graph API simulada; no publican nada.
 
 - [Content Publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing)
 - [Referencia IG User Media](https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media)
+
+## Opciones que usa la extensión
+
+`POST /api/trial-reels` admite además `collaborators` (hasta 3 usuarios), `userTags`, `isAiGenerated` y
+`disableComments`. `POST /api/covers` (campo `cover`, JPEG, máx. 8 MB) devuelve el enlace para `coverUrl`.
+`GET /api/features` indica a la extensión que el servidor está actualizado.

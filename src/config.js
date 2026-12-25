@@ -1,4 +1,5 @@
 const path = require('node:path');
+const os = require('node:os');
 
 function loadConfig(env = process.env) {
   const loginType = env.LOGIN_TYPE || 'facebook';
@@ -8,7 +9,8 @@ function loadConfig(env = process.env) {
   if (!env.API_KEY || env.API_KEY.length < 16) {
     throw new Error('Define API_KEY en .env (mínimo 16 caracteres)');
   }
-  const dataDir = path.resolve(env.DATA_DIR || path.join(__dirname, '..', 'data'));
+  // Fuera de la carpeta de la app, para que un nuevo despliegue no borre videos ni historial.
+  const dataDir = path.resolve(env.DATA_DIR || path.join(os.homedir(), '.trial-reels-data'));
   return {
     apiKey: env.API_KEY,
     host: env.HOST || '127.0.0.1',

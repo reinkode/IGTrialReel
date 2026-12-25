@@ -21,7 +21,7 @@
     .card h3 { font-size: 1rem; margin-bottom: 4px; }
     .card p, footer { color: var(--muted); font-size: .95rem; }
     input, button { font: inherit; color: inherit; }
-    input[type=password], input[type=file] { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+    input[type=password], input[type=file], input[type=text] { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
     label { display: block; font-weight: 600; margin: 12px 0 4px; }
     button { padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; }
     button.main { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; margin-top: 16px; }
@@ -33,6 +33,15 @@
     #list a { color: var(--accent); word-break: break-all; }
     #list .meta { color: var(--muted); font-size: .9rem; margin-bottom: 8px; }
     #list button { margin-right: 8px; }
+    #list input[type=text] { margin-bottom: 8px; }
+    #jobs { list-style: none; padding: 0; }
+    #jobs li { border-top: 1px solid var(--line); padding: 12px 0; }
+    #jobs li:first-child { border-top: 0; }
+    #jobs a { color: var(--accent); word-break: break-all; }
+    #jobs .meta { color: var(--muted); font-size: .9rem; word-break: break-all; }
+    #jobs .state { font-weight: 600; }
+    #jobs .main { margin-top: 8px; }
+    [hidden] { display: none !important; }
     footer { border-top: 1px solid var(--line); margin-top: 56px; padding-top: 16px; }
   </style>
 </head>
@@ -62,10 +71,18 @@
       <p id="status" role="status"></p>
     </div>
 
+    <section id="reels" hidden>
+      <h2>Mis trial reels</h2>
+      <div class="card">
+        <ul id="jobs"></ul>
+        <button type="button" id="refresh">Actualizar estado</button>
+      </div>
+    </section>
+
     <h2>Cómo funciona</h2>
     <div class="cards">
-      <div class="card"><h3>1. Envía el video</h3><p>El servidor recibe una URL pública y crea el contenedor en Instagram.</p></div>
-      <div class="card"><h3>2. Procesamiento</h3><p>Revisa el estado hasta que Instagram termina de preparar el video.</p></div>
+      <div class="card"><h3>1. Envía el video</h3><p>Desde la extensión, al crear un reel en Instagram con "Prueba" activado.</p></div>
+      <div class="card"><h3>2. Procesamiento</h3><p>El servidor guarda el video solo hasta que Instagram lo recibe, y luego lo borra.</p></div>
       <div class="card"><h3>3. Publicación</h3><p>El reel sale como prueba para quienes no te siguen.</p></div>
     </div>
 
@@ -94,14 +111,17 @@
       $('manager').hidden = true;
       $('keyForm').hidden = false;
       $('list').replaceChildren();
+      $('reels').hidden = true;
+      $('jobs').replaceChildren();
+      clearTimeout(timer);
       say(message);
     }
 
     async function api(path, options = {}) {
-      const res = await fetch(path, { ...options, headers: { 'x-api-key': key } });
+      const res = await fetch(path, { ...options, headers: { ...options.headers, 'x-api-key': key } });
       const body = await res.json().catch(() => ({}));
       if (res.status === 401) logout('API key incorrecta.');
-      if (!res.ok) throw new Error(body.error || `Error ${res.status}`);
+      if (!res.ok) throw new Error(body.error?.message || body.error || `Error ${res.status}`);
       return body;
     }
 
@@ -139,6 +159,54 @@
       return li;
     }
 
+    const STATES = {
+      creating: '⏳ Enviando a Instagram…',
+      uploading: '⏳ Subiendo a Instagram…',
+      processing: '⏳ Instagram está procesando el video…',
+      ready: '✅ Instagram lo aceptó, pero no se publicó.',
+      publishing: '⏳ Publicando…',
+      published: '🎉 Publicado como reel de prueba',
+      failed: '❌ Falló',
+      publish_unknown: '⚠️ Sin confirmación. Revisa Instagram antes de crear otro.',
+      expired: '⌛ Caducado: pasaron 24 horas sin publicar. Créalo de nuevo.',
+    };
+    const IN_PROGRESS = ['creating', 'uploading', 'processing', 'publishing'];
+    let timer;
+
+    function jobItem(job) {
+      const expired = job.status === 'ready' && Date.now() - new Date(job.createdAt) > 86400000;
+      const status = expired ? 'expired' : job.status;
+      const li = el('li');
+      li.append(
+        el('p', { className: 'state', textContent: STATES[status] || status }),
+        el('p', { className: 'meta', textContent: job.videoUrl ? job.videoUrl.split('/').pop() : 'Archivo subido' }),
+        el('p', { className: 'meta', textContent: `${new Date(job.createdAt).toLocaleString()} · ${job.caption || 'Sin descripción'}` }),
+      );
+      if (job.error) li.append(el('p', { textContent: job.error.message }));
+      if (job.permalink?.startsWith('https://')) {
+        li.append(el('a', { href: job.permalink, textContent: 'Ver en Instagram', target: '_blank', rel: 'noopener' }));
+      }
+      return li;
+    }
+
+    async function loadJobs() {
+      clearTimeout(timer);
+      try {
+        const { jobs } = await api('/api/trial-reels');
+        $('reels').hidden = false;
+        $('jobs').replaceChildren(...(jobs.length
+          ? jobs.map(jobItem)
+          : [el('li', { textContent: 'Todavía no has creado ninguno.' })]));
+        // Mientras haya algo en curso, se consulta cada 5 segundos.
+        if (jobs.some((j) => IN_PROGRESS.includes(j.status))) timer = setTimeout(loadJobs, 5000);
+      } catch (err) {
+        if (key) {
+          say(err.message);
+          timer = setTimeout(loadJobs, 15000);
+        }
+      }
+    }
+
     async function load() {
       try {
         const { videos } = await api('/api/videos');
@@ -147,6 +215,7 @@
         $('manager').hidden = false;
         $('list').replaceChildren(...videos.map(item));
         say(videos.length ? '' : 'Todavía no has subido videos.');
+        await loadJobs();
       } catch (err) {
         if (key) say(err.message);
       }
@@ -160,6 +229,7 @@
     };
 
     $('logout').onclick = () => logout();
+    $('refresh').onclick = () => loadJobs();
 
     // XMLHttpRequest para poder mostrar el progreso de la subida.
     $('uploadForm').onsubmit = (event) => {

@@ -25,6 +25,7 @@ async function setup(t, behaviour = {}, env = {}) {
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify(body));
       };
+      if (url.pathname.endsWith('/media') && req.method === 'GET') return send({ data: [{ id: 'M1' }] });
       if (url.pathname.endsWith('/media')) return send({ id: 'C1' });
       if (url.pathname.includes('/ig-api-upload/')) return send({ success: true });
       if (url.pathname.endsWith('/C1')) {
@@ -86,6 +87,14 @@ test('crea y publica un trial reel', async (t) => {
   assert.deepEqual(sent.trial_params, { graduation_strategy: 'SS_PERFORMANCE' });
   assert.equal(sent.media_type, 'REELS');
   assert.equal(calls[0].headers.authorization, 'Bearer test-token');
+});
+
+test('lista las publicaciones de la cuenta', async (t) => {
+  const { api, calls } = await setup(t);
+  const res = await api('/api/media');
+  assert.deepEqual(res.body, { media: [{ id: 'M1' }] });
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].path, '/v26.0/123/media');
 });
 
 test('publish:false deja el trial listo y se publica después', async (t) => {
@@ -165,4 +174,38 @@ test('subida de archivo activada usa rupload', async (t) => {
   assert.equal(up.raw, 'video-falso');
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(fs.readdirSync(path.join(config.dataDir, 'uploads')), []);
+});
+
+test('envía colaboradores, etiquetas y etiqueta de IA, y desactiva los comentarios al publicar', async (t) => {
+  const { api, create, settle, calls } = await setup(t);
+  assert.ok((await api('/api/features')).body.features.includes('cover'));
+  const res = await create({
+    ...video, collaborators: ['una'], userTags: ['otra.cuenta'], isAiGenerated: true, disableComments: true,
+  });
+  await settle(res.body.id);
+  const sent = JSON.parse(calls[0].raw);
+  assert.deepEqual(sent.collaborators, ['una']);
+  assert.deepEqual(sent.user_tags, [{ username: 'otra.cuenta' }]);
+  assert.equal(sent.is_ai_generated, true);
+  assert.equal(sent.disableComments, undefined);
+  for (let i = 0; i < 50 && !calls.some((c) => c.method === 'POST' && c.path.endsWith('/M1')); i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.ok(calls.some((c) => c.method === 'POST' && c.path.endsWith('/M1')));
+  assert.equal((await create({ ...video, collaborators: ['a b'] })).status, 400);
+});
+
+test('borra del servidor el video y la portada cuando Instagram ya los tiene, o si el envío falla', async (t) => {
+  for (const behaviour of [{}, { status: 'ERROR' }]) {
+    const { api, create, settle, config } = await setup(t, behaviour);
+    const form = new FormData();
+    form.set('video', new Blob([Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom0000')])]), 'clip.mp4');
+    const { body: saved } = await api('/api/videos', { method: 'POST', form });
+    const dir = path.join(config.dataDir, 'videos');
+    assert.equal(fs.readdirSync(dir).length, 1);
+    const { body } = await create({ videoUrl: `https://mi-servidor.example${saved.path}` });
+    await settle(body.id);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
 });

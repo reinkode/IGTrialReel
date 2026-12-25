@@ -6,6 +6,7 @@ const express = require('express');
 const multer = require('multer');
 
 const SAFE_NAME = /^[a-z0-9_-]+\.(mp4|mov)$/;
+const COVER_NAME = /^cover-[a-f0-9]+\.jpg$/;
 
 // MP4 y MOV empiezan con una caja cuyo tipo está en los bytes 4-8.
 function looksLikeVideo(file) {
@@ -62,19 +63,43 @@ function createVideos(dataDir, maxBytes) {
 
   api.delete('/:name', (req, res) => {
     const file = path.join(dir, req.params.name);
-    if (!SAFE_NAME.test(req.params.name) || !fs.existsSync(file)) {
+    if (!(SAFE_NAME.test(req.params.name) || COVER_NAME.test(req.params.name)) || !fs.existsSync(file)) {
       return res.status(404).json({ error: 'No existe' });
     }
     fs.rmSync(file);
     res.json({ deleted: req.params.name });
   });
 
+  // Portadas JPEG de los reels: se sirven junto a los videos, pero no salen en su lista.
+  const covers = express.Router();
+  covers.post('/', multer({ dest: tmp, limits: { fileSize: 8 * 1024 * 1024, files: 1 } }).single('cover'), (req, res) => {
+    if (!req.file) throw badRequest('Falta el archivo (campo "cover")');
+    const head = fs.readFileSync(req.file.path).subarray(0, 3);
+    if (!head.equals(Buffer.from([0xff, 0xd8, 0xff]))) throw badRequest('La portada debe ser JPEG');
+    const name = `cover-${crypto.randomBytes(8).toString('hex')}.jpg`;
+    fs.renameSync(req.file.path, path.join(dir, name));
+    res.status(201).json(view(name));
+  });
+
+  // El servidor es solo un paso intermedio: borra un video o portada propios a partir de su enlace.
+  const discard = (url) => {
+    let name;
+    try {
+      const { pathname } = new URL(url);
+      if (!pathname.startsWith('/videos/')) return;
+      name = pathname.slice('/videos/'.length);
+    } catch {
+      return;
+    }
+    if (SAFE_NAME.test(name) || COVER_NAME.test(name)) fs.rmSync(path.join(dir, name), { force: true });
+  };
+
   const files = express.static(dir, {
     index: false,
     setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
   });
 
-  return { api, files };
+  return { api, covers, files, discard };
 }
 
 module.exports = { createVideos };

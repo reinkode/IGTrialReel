@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root { color-scheme: light dark; }
+    body { width: 340px; margin: 0; padding: 14px; font: 13px/1.5 system-ui, sans-serif; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    h2 { font-size: 13px; margin: 14px 0 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 6px; margin: 4px 0; }
+    button { padding: 6px 12px; cursor: pointer; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { padding: 6px 0; border-top: 1px solid #8884; }
+    a { color: #c13584; }
+  </style>
+</head>
+<body>
+  <h1 data-text="popupTitle"></h1>
+  <details id="settings">
+    <summary data-text="popupKey"></summary>
+    <input id="key" type="password" autocomplete="off" placeholder="API_KEY">
+    <button id="save" type="button" data-text="popupSave"></button>
+  </details>
+  <p data-text="popupHelp"></p>
+  <button id="compare" type="button" data-text="popupCompare"></button>
+  <p id="status" role="status"></p>
+  <div id="results"></div>
+  <script src="i18n.js"></script>
+  <script src="compare.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

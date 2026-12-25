@@ -71,8 +71,29 @@ function createGraphClient(config) {
     publish: (acc, containerId) =>
       call('POST', `${acc.igUserId}/media_publish`, acc.token, { body: { creation_id: containerId } }),
 
+    disableComments: (acc, mediaId) =>
+      call('POST', mediaId, acc.token, { query: { comment_enabled: 'false' } }),
+
     media: (acc, mediaId) =>
       call('GET', mediaId, acc.token, { query: { fields: 'id,permalink,media_product_type,timestamp' } }),
+
+    // Si Meta rechaza las cifras o la miniatura, se devuelve al menos la lista básica.
+    async listMedia(acc) {
+      const basic = 'id,media_product_type,timestamp,permalink,caption';
+      const get = (fields) => call('GET', `${acc.igUserId}/media`, acc.token, { query: { fields, limit: '25' } });
+      const extras = ['thumbnail_url,like_count,comments_count,view_count', 'thumbnail_url,like_count,comments_count'];
+      for (const fields of extras) {
+        try {
+          return await get(`${basic},${fields}`);
+        } catch (err) {
+          if (err.status !== 400) throw err;
+        }
+      }
+      return get(basic);
+    },
+
+    username: async (acc) =>
+      (await call('GET', acc.igUserId, acc.token, { query: { fields: 'username' } })).username,
 
     async publishingLimit(acc) {
       const res = await call('GET', `${acc.igUserId}/content_publishing_limit`, acc.token, {

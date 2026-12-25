@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function createJobs({ config, graph, store, accounts }) {
+function createJobs({ config, graph, store, accounts, discard }) {
   const running = new Set();
 
   function update(job, patch) {
@@ -19,6 +19,18 @@ function createJobs({ config, graph, store, accounts }) {
     status: 'failed',
     error: { message: err.message, ...(err.details || {}) },
   });
+
+  // Cuando Instagram ya tiene el video (o el envío terminó mal) se borran las copias del servidor,
+  // salvo que otro envío en curso use el mismo enlace.
+  const ACTIVE = ['creating', 'uploading', 'processing'];
+  function discardFiles(job) {
+    for (const url of [job.params.video_url, job.params.cover_url]) {
+      if (!url) continue;
+      const shared = store.data.some((j) => j !== job && ACTIVE.includes(j.status)
+        && (j.params.video_url === url || j.params.cover_url === url));
+      if (!shared) discard(url);
+    }
+  }
 
   async function waitUntilFinished(job, acc) {
     const deadline = Date.now() + config.pollTimeoutMs;
@@ -42,6 +54,13 @@ function createJobs({ config, graph, store, accounts }) {
 
   async function markPublished(job, mediaId) {
     update(job, { status: 'published', mediaId, error: undefined });
+    if (job.disableComments) {
+      try {
+        await graph.disableComments(accounts.get(job.igUserId), mediaId);
+      } catch (err) {
+        update(job, { warning: `Publicado, pero no se pudieron desactivar los comentarios: ${err.message}` });
+      }
+    }
     try {
       const media = await graph.media(accounts.get(job.igUserId), mediaId);
       update(job, { permalink: media.permalink });
@@ -97,12 +116,13 @@ function createJobs({ config, graph, store, accounts }) {
       fail(job, err);
     } finally {
       if (job.filePath) fs.rm(job.filePath, { force: true }, () => {});
+      discardFiles(job);
       running.delete(job.id);
     }
   }
 
   return {
-    create({ igUserId, params, autoPublish, filePath, idempotencyKey }) {
+    create({ igUserId, params, autoPublish, filePath, idempotencyKey, disableComments }) {
       const now = new Date().toISOString();
       const job = {
         id: crypto.randomUUID(),
@@ -112,6 +132,7 @@ function createJobs({ config, graph, store, accounts }) {
         autoPublish,
         filePath,
         idempotencyKey,
+        disableComments,
         createdAt: now,
         updatedAt: now,
       };
@@ -130,11 +151,13 @@ function createJobs({ config, graph, store, accounts }) {
         if (job.status === 'processing') run(job);
         else if (job.status === 'creating' || job.status === 'uploading') {
           fail(job, new Error('El servidor se reinició antes de completar la creación'));
+          discardFiles(job);
         } else if (job.status === 'publishing') {
           update(job, {
             status: 'publish_unknown',
             error: { message: 'El servidor se reinició al publicar. Revisa la cuenta.' },
           });
+          discardFiles(job);
         }
       }
     },

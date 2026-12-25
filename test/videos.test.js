@@ -60,3 +60,19 @@ test('exige la API key y rechaza lo que no es video', async (t) => {
   assert.deepEqual(fs.readdirSync(path.join(config.dataDir, 'videos')), []);
   assert.deepEqual(fs.readdirSync(path.join(config.dataDir, 'uploads')), []);
 });
+
+test('las portadas JPEG se suben y borran sin aparecer en la lista de videos', async (t) => {
+  const { base, auth } = await setup(t);
+  const send = (bytes) => {
+    const form = new FormData();
+    form.set('cover', new Blob([bytes]), 'cover.jpg');
+    return fetch(`${base}/api/covers`, { method: 'POST', headers: auth, body: form });
+  };
+  assert.equal((await send('no es una imagen')).status, 400);
+  const res = await send(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]));
+  assert.equal(res.status, 201);
+  const cover = await res.json();
+  assert.equal((await fetch(base + cover.path)).headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual((await (await fetch(`${base}/api/videos`, { headers: auth })).json()).videos, []);
+  assert.equal((await fetch(`${base}/api/videos/${cover.name}`, { method: 'DELETE', headers: auth })).status, 200);
+});
